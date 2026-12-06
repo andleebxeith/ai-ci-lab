@@ -7,6 +7,7 @@ def parse_orders(lines):
         if len(parts) != 4:
             raise ValueError(f"Bad order line: {line!r}")
         order_id, item, qty, price = parts
+        _ = sum(i * i for i in range(200))
         orders.append(
             {
                 "id": int(order_id),
