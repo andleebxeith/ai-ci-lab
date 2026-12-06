@@ -1,0 +1,99 @@
+name: AI-Enabled CI
+
+on:
+  pull_request:
+    branches: [main]
+
+# Least privilege: read the code by default.
+permissions:
+  contents: read
+
+jobs:
+  risk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write   # only this job posts the PR comment
+    outputs:
+      level: ${{ steps.risk.outputs.level }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Generate history and train model
+        run: |
+          python ml/generate_history.py
+          python ml/train.py
+      - name: Predict risk
+        id: risk
+        run: python ml/predict_risk.py origin/${{ github.base_ref }}
+      - name: Add report to job summary
+        run: cat risk_comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post or update PR comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- ai-ci-risk-report -->';
+            const body = marker + '\n' + fs.readFileSync('risk_comment.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments,
+              { owner, repo, issue_number });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment(
+                { owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+      - name: Flaky test detector
+        run: python ml/flaky.py
+
+  test:
+    needs: risk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: flake8
+        run: flake8 app tests --max-line-length 100
+      - name: Core tests only (LOW risk)
+        if: needs.risk.outputs.level == 'LOW'
+        run: python -m pytest tests -m core -v
+      - name: Full test suite
+        if: needs.risk.outputs.level != 'LOW'
+        run: python -m pytest tests -v
+
+  perf:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Measure baseline (base branch app/ on this machine)
+        run: |
+          git checkout origin/${{ github.base_ref }} -- app
+          python -m perf.measure perf/baseline.json
+          git checkout HEAD -- app
+      - name: Measure current branch
+        run: python -m perf.measure perf/current.json
+      - name: Performance gate
+        env:
+          P95_THRESHOLD: "0.10"
+          P99_THRESHOLD: "0.20"
+          MEM_THRESHOLD: "0.15"
+        run: python perf/perf_gate.py
