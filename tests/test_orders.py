@@ -21,3 +21,4 @@ def test_order_total():
 def test_bad_line_raises():
     with pytest.raises(ValueError):
         parse_orders(["not,enough"])
+# small note
