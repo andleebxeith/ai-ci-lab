@@ -20,6 +20,21 @@ def git(*args):
     ).stdout
 
 
+def latest_trend():
+    """Latest test_duration_trend recorded in ml/build_history.csv.
+
+    Same definition as in ml/generate_history.py: seconds by which the test
+    suite's average duration changed per build over the last 10 builds.
+    Falls back to the TEST_DURATION_TREND env var (default 0.0) when the
+    history file is missing.
+    """
+    try:
+        df = pd.read_csv("ml/build_history.csv")
+        return float(df["test_duration_trend"].iloc[-1])
+    except (FileNotFoundError, KeyError, IndexError):
+        return float(os.environ.get("TEST_DURATION_TREND", 0.0))
+
+
 def diff_features(base):
     """Run git diff against base and return the model features as a dict."""
     files = lines = deps = 0
@@ -38,8 +53,8 @@ def diff_features(base):
         "files_changed": files,
         "lines_changed": lines,
         "deps_updated": deps,
-        # not derivable from a diff: CI may export the measured trend
-        "test_duration_trend": float(os.environ.get("TEST_DURATION_TREND", 0.0)),
+        # not derivable from a diff: latest recorded value from build history
+        "test_duration_trend": latest_trend(),
         "author_recent_commits": len(recent.split()),
     }
 

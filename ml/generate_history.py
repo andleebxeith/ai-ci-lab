@@ -8,7 +8,14 @@ df = pd.DataFrame({
     "lines_changed": rng.integers(5, 1500, n),
     "deps_updated": rng.integers(0, 8, n),
 })
-# Task 2: two extra features (drawn after the first three, so those stay identical)
+# Task 2: two extra features (drawn after the first three, so those stay identical).
+# How each is calculated (this synthetic history stands in for real CI data):
+# - test_duration_trend: seconds by which the test suite's average duration
+#   changed per build over the last 10 builds (here a normal draw around 0,
+#   because this synthetic history has no real timing log).
+# - author_recent_commits: commits by the build's author in the 30 days
+#   before the build (here an integer 0-30, matching the 30-day window
+#   used in ml/predict_risk.py).
 df["test_duration_trend"] = rng.normal(0.0, 1.0, n).round(3)
 df["author_recent_commits"] = rng.integers(0, 30, n)
 
